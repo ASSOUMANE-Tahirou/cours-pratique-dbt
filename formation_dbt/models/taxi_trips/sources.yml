@@ -1,0 +1,45 @@
+version: 2  # Version de la syntaxe dbt (toujours 2 pour les sources)
+
+sources:
+  - name: tlc_taxi_trips  # Nom logique de la source (utilisé dans les modèles avec source())
+    meta:
+      # ============================================================
+      # VERSION SINGLE URL (commentée) — utilisée pour les tests
+      # sur un seul mois avant de passer à toute l'année 2024
+      # ============================================================
+      # external_location: "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-07.parquet"
+      # formatter: oldstyle
+
+      # ============================================================
+      # VERSION DYNAMIQUE — toute l'année 2024 (12 mois)
+      # Génère automatiquement les 12 URLs/chemins des fichiers Parquet
+      # sans avoir à les écrire manuellement une par une
+      # read_parquet()   : Fonction DuckDB pour lire des fichiers Parquet — accepte une liste d'URLs ou de chemins locaux
+      # list_transform() : Fonction DuckDB qui applique une transformation à chaque élément d'une liste
+      # range(1, 13)     : Génère une liste de 1 à 12 (exclusif à droite) → [1, 2, 3, ..., 12]
+      # m ->             : Fonction lambda — pour chaque "m" de la liste, on construit un chemin ou une URL
+      # lpad(m::varchar, 2, '0') : convertit m en texte et ajoute un 0 devant si nécessaire
+      #                            Exemples : 1 → "01", 2 → "02", ..., 12 → "12"
+      #
+      # DEUX OPTIONS DISPONIBLES POUR m -> (décommenter selon le contexte) :
+      # OPTION 1 — SOURCE LOCALE : fichiers Parquet téléchargés dans le dossier data/
+      #            m -> './data/yellow_tripdata_2024-' || lpad(m::varchar, 2, '0') || '.parquet'
+      #            Avantage : pas de dépendance internet, plus de 403 Forbidden
+      #
+      # OPTION 2 — SOURCE URL : fichiers Parquet distants sur le serveur NYC TLC
+      #            m -> 'https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-' || lpad(m::varchar, 2, '0') || '.parquet'
+      #            Avantage : pas besoin de télécharger les fichiers localement
+      #            Inconvénient : intermittent — certains mois retournent 403 Forbidden
+      # ============================================================
+      external_location: >
+        read_parquet(
+          list_transform(
+            range(1, 13),
+            m -> './data/yellow_tripdata_2024-' || lpad(m::varchar, 2, '0') || '.parquet'
+          )
+        )
+      # formatter : indique à dbt-duckdb le format d'URL pour les sources externes
+      formatter: oldstyle
+    tables:
+      - name: raw_yellow_tripdata  # Nom de la table référencée dans les modèles avec source()
+                                   # Utilisation : {{ source('tlc_taxi_trips', 'raw_yellow_tripdata') }}

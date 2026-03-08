@@ -1,0 +1,10 @@
+formation_dbt/dbt_packages/
+formation_dbt/target/
+formation_dbt/logs/
+formation_dbt/data/*.parquet
+formation_dbt/duckdb.exe
+formation_dbt/dev.duckdb
+formation_dbt/output/
+formation_dbt/profiles.yml
+.venv/
+logs/

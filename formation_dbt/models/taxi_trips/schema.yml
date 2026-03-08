@@ -1,0 +1,137 @@
+version: 2
+
+models:
+  - name: transform # Nom du modèle (correspond au nom du fichier .sql)
+    description: "Dataset des trajets en taxi jaune de New York au cours de l'année 2024."
+    columns:
+
+      # ============================================================
+      # COLONNES TEMPORELLES
+      # Vérification que les dates de prise en charge et de dépose
+      # ainsi que la durée du trajet sont bien renseignées
+      # ============================================================
+
+      - name: tpep_pickup_datetime # Nom de la colonne dans la table transformée (après transformation)
+        description: "The date and time when the meter was engaged."
+        tests:
+          - not_null  # La date de prise en charge ne doit jamais être nulle
+
+      - name: tpep_dropoff_datetime # Nom de la colonne dans la table transformée (après transformation)
+        description: "The date and time when the meter was disengaged."
+        tests:
+          - not_null  # La date de dépose ne doit jamais être nulle
+
+      - name: trip_duration_minutes # Nom de la colonne calculée dans la CTE transformed_data
+        description: "The duration of the trip in minutes."
+        tests:
+          - not_null  # La durée du trajet calculée dans la CTE ne doit jamais être nulle
+
+      # ============================================================
+      # COLONNES TRAJET
+      # Vérification de la distance, du nombre de passagers
+      # et des zones de départ/arrivée
+      # ============================================================
+
+      - name: trip_distance # Nom de la colonne dans la table transformée (après transformation)
+        description: "The trip distance in miles."
+        tests:
+          - not_null  # La distance du trajet ne doit jamais être nulle
+
+      - name: passenger_count # Nom de la colonne dans la table transformée (après transformation)
+        description: "The number of passengers in the vehicle."
+        tests:
+          - not_null  # Le nombre de passagers ne doit jamais être nul
+          - dbt_expectations.expect_column_values_to_be_between: # Vérification que le nombre de passagers est raisonnable (1 à 6)
+              arguments: # Arguments pour la vérification du nombre de passagers
+                min_value: 1  # Au moins 1 passager — les trajets à 0 passager ont été filtrés dans la transformation
+          - dbt_expectations.expect_column_values_to_be_of_type: # Vérification que le nombre de passagers est bien un entier
+              arguments: # Arguments pour la vérification du type de la colonne passenger_count
+                column_type: BIGINT  # Vérification du type après le cast effectué dans la CTE transformed_data
+
+      - name: PULocationID # Nom de la colonne dans la table transformée (après transformation)
+        description: "The taxi zone where the trip started."
+        tests:
+          - not_null  # La zone de départ (pickup) ne doit jamais être nulle
+
+      - name: DOLocationID # Nom de la colonne dans la table transformée (après transformation)
+        description: "The taxi zone where the trip ended."
+        tests:
+          - not_null  # La zone d'arrivée (dropoff) ne doit jamais être nulle
+
+      - name: store_and_fwd_flag # Nom de la colonne dans la table transformée (après transformation)
+        description: "Indicates whether the trip record was stored in vehicle memory before sending to the vendor."
+        tests:
+          - not_null
+          - accepted_values: # Vérification que le flag de stockage est bien renseigné et que seules les valeurs "N" (non stocké) sont présentes
+              arguments:
+                values: ["N"]  # Seuls les trajets transmis en temps réel sont conservés (N = pas de stockage local)
+                             # Les trajets Y (stockés hors connexion) ont été filtrés dans la transformation
+
+      # ============================================================
+      # COLONNES PAIEMENT
+      # Vérification du mode de paiement et des montants
+      # On ne conserve que Cash et Credit Card après transformation
+      # ============================================================
+
+      - name: payment_method # Nom de la colonne calculée dans la CTE transformed_data
+        description: "Translated payment method."
+        tests: # Vérification que le mode de paiement est bien renseigné et que seules les valeurs "Credit Card" et "Cash" sont présentes
+          - not_null
+          - accepted_values: # Vérification que le mode de paiement est bien renseigné et que seules les valeurs "Credit Card" et "Cash" sont présentes
+              arguments:
+                values: ["Credit Card", "Cash"]  # Seuls ces deux modes de paiement ont été conservés
+                                               # Les autres types (Dispute, No charge, etc.) ont été filtrés
+
+      - name: fare_amount
+        description: "The time-and-distance fare calculated by the meter."
+        tests:
+          - not_null  # Le tarif de base calculé par le compteur ne doit jamais être nul
+
+      - name: total_amount
+        description: "The total amount charged to the passenger."
+        tests:
+          - not_null  # Le montant total facturé au passager ne doit jamais être nul
+                      # Les montants négatifs (remboursements) ont été filtrés dans la transformation
+
+      - name: tip_amount
+        description: "The tip amount."
+        tests:
+          - not_null  # Le pourboire ne doit jamais être nul
+                      # Peut être 0 pour les paiements en cash (les pourboires cash ne sont pas enregistrés)
+
+      - name: tolls_amount
+        description: "The amount of tolls paid in trip."
+        tests:
+          - not_null  # Le montant des péages ne doit jamais être nul (0 si pas de péage)
+
+      # ============================================================
+      # COLONNES SURCHARGES ET TAXES
+      # Vérification des différentes taxes et surcharges
+      # appliquées aux trajets NYC
+      # ============================================================
+
+      - name: improvement_surcharge
+        description: "The improvement surcharge paid in trip."
+        tests:
+          - not_null  # La surtaxe d'amélioration des taxis (0.30$ par trajet depuis 2015) ne doit pas être nulle
+
+      - name: congestion_surcharge
+        description: "The congestion surcharge paid in trip."
+        tests:
+          - not_null  # La surtaxe de congestion NYS ne doit jamais être nulle (0 si hors zone de congestion)
+
+      - name: extra
+        description: "The extra paid in trip."
+        tests:
+          - not_null  # Les frais supplémentaires (heures de pointe, nuit) ne doivent jamais être nuls
+
+      - name: mta_tax
+        description: "The MTA tax paid in trip."
+        tests:
+          - not_null  # La taxe MTA (Metropolitan Transportation Authority) ne doit jamais être nulle
+
+      - name: Airport_fee
+        description: "The airport fee paid in trip."
+        tests:
+          - not_null  # Les frais d'aéroport (JFK et LaGuardia uniquement) ne doivent jamais être nuls
+                      # La valeur est 0 pour les trajets hors aéroport
